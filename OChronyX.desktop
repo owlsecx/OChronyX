@@ -1,0 +1,13 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OChronyX
+Comment=Offline time-sync (chrony/ntpd/timesyncd/OpenNTPD) configuration auditor
+Exec=OChronyX
+Icon=/usr/share/icons/Owl.png
+Terminal=true
+Categories=ONet;
+Keywords=OChronyX;owlsec;security;ntp;chrony;ntpsec;timesyncd;openntpd;time;
+StartupNotify=true
