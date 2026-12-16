@@ -226,7 +226,7 @@ def module_about() -> None:
     lines = [
         ("Tool", "OChronyX — offline time-synchronization configuration auditor"),
         ("Version", f"{__version__}"),
-        ("Author", __author__), ("Website", __website__), ("License", "MIT"),
+        ("Author", __author__), ("Website", __website__), ("License", "GPL-3.0"),
         ("Covers", "chrony, ntpd / ntpsec, systemd-timesyncd, OpenNTPD, systemd units"),
         ("Rules", str(len(RULES))), ("Mode", "Read-only, stdlib only, no network"),
         ("Settings", str(_CONFIG_FILE)),
