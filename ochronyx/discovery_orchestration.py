@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from .presence import path_exists, path_is_dir, path_is_file
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import __version__
+from .identity import __version__
 from .ansi_colour_system import C
 from .audit_context_findings import Audit, filter_findings
 from .chrony_parser_analyzer import analyze_chrony, parse_chrony
@@ -49,7 +50,7 @@ def discover(root: Path) -> Dict[str, Any]:
     for prod, rels in DISCOVERY.items():
         for rel in rels:
             p = root / rel
-            if p.is_file():
+            if path_is_file(p):
                 if prod == "openntpd" and rel.endswith("etc/ntpd.conf") and not _is_openntpd(p):
                     continue
                 if prod in ("chrony", "ntpd") and found[prod]:
@@ -63,7 +64,7 @@ def discover(root: Path) -> Dict[str, Any]:
     drop: Dict[str, Path] = {}
     for rel in TIMESYNCD_DROPIN_DIRS:
         d = root / rel
-        if d.is_dir():
+        if path_is_dir(d):
             for f in sorted(d.glob("*.conf")):
                 drop[f.name] = f
     found["timesyncd"].extend(drop[k] for k in sorted(drop))
@@ -72,14 +73,14 @@ def discover(root: Path) -> Dict[str, Any]:
         main = None
         for rel in UNIT_DIRS:
             p = root / rel / f"{unit}.service"
-            if p.is_file():
+            if path_is_file(p):
                 main = p
         if main:
             files.append(main)
         dmap: Dict[str, Path] = {}
         for rel in UNIT_DIRS:
             d = root / rel / f"{unit}.service.d"
-            if d.is_dir():
+            if path_is_dir(d):
                 for f in sorted(d.glob("*.conf")):
                     dmap[f.name] = f
         files.extend(dmap[k] for k in sorted(dmap))
@@ -142,11 +143,11 @@ def run_audit(chrony: Optional[List[str]] = None, ntp: Optional[List[str]] = Non
     summaries: Dict[str, Any] = {}
     for p in targets["chrony"]:
         dirs = parse_chrony(p, audit, rootp)
-        if dirs or p.exists():
+        if dirs or path_exists(p):
             summaries.setdefault("chrony", []).append(analyze_chrony(dirs, audit, rootp))
     for p in targets["ntpd"]:
         dirs = parse_ntp(p, audit, rootp)
-        if dirs or p.exists():
+        if dirs or path_exists(p):
             summaries.setdefault("ntpd", []).append(analyze_ntp(dirs, audit, rootp))
     if targets["timesyncd"]:
         summaries["timesyncd"] = [analyze_timesyncd(targets["timesyncd"], audit)]

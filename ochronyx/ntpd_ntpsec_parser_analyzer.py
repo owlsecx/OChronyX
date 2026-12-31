@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .presence import path_exists
 import glob
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -180,7 +181,7 @@ def analyze_ntp(dirs: List[Directive], audit: Audit, root: Optional[Path] = None
         p = resolve_under(root, d.arg(0))
         if not by.get("trustedkey"):
             audit.add_d("NTP-011", d)
-        if not p.exists():
+        if not path_exists(p):
             continue
         m = file_mode(p)
         audit.note_file("ntpd-keys", p, m, "key file")

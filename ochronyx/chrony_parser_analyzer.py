@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .presence import path_exists, path_is_dir
 import glob
 import re
 import stat
@@ -95,7 +96,7 @@ def parse_chrony(path: Path, audit: Audit, root: Optional[Path] = None,
             found_any = False
             for dname in args:
                 dpath = resolve_under(root, dname, path.parent)
-                if not dpath.is_dir():
+                if not path_is_dir(dpath):
                     continue
                 for f in sorted(dpath.glob("*" + ext)):
                     found_any = True
@@ -273,13 +274,13 @@ def analyze_chrony(dirs: List[Directive], audit: Audit, root: Optional[Path] = N
     for name in ("dumpdir", "ntsdumpdir"):
         for d in by.get(name, []):
             p = resolve_under(root, d.arg(0))
-            if p.is_dir():
+            if path_is_dir(p):
                 m = file_mode(p)
                 if m is not None and (m & (stat.S_IWOTH | stat.S_IWGRP | stat.S_IROTH)):
                     audit.add_d("CHR-013", d, f"{p} has mode {mode_str(m)}.")
     for d in by.get("keyfile", []):
         p = resolve_under(root, d.arg(0))
-        if not p.exists():
+        if not path_exists(p):
             continue
         m = file_mode(p)
         audit.note_file("chrony-keys", p, m, "key file")
@@ -291,6 +292,6 @@ def analyze_chrony(dirs: List[Directive], audit: Audit, root: Optional[Path] = N
                           f"key {k['id']} uses {k['alg']} with {k['bytes']} bytes.")
     for d in by.get("ntsserverkey", []):
         p = resolve_under(root, d.arg(0))
-        if p.exists() and is_group_or_world_readable(file_mode(p)):
+        if path_exists(p) and is_group_or_world_readable(file_mode(p)):
             audit.add_d("CHR-031", d, f"{p} has mode {mode_str(file_mode(p))}.")
     return summary

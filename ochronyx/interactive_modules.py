@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from .compare import DIFF_FORMATS, compare_reports, read_report, render_diff
+from .recognise import why_unknown
+from .presence import denied_notes
+from .accepted import load_accepted
+from .accepted import apply_accepted
+from .presence import path_exists
 import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import ansi_colour_system as ui
-from . import __author__, __version__, __website__
+from .identity import __author__, __version__, __website__
 from .ansi_colour_system import C, clear, color, pause, terminal_width
-from .baseline_diff import diff_reports, load_report, render_diff
 from .configuration import CONFIG, _CONFIG_FILE, save_config
 from .discovery_orchestration import apply_min_severity, discover, run_audit
 from .export_save_oheaders_style import offer_clipboard, offer_export, offer_save
@@ -24,8 +29,23 @@ from .ui_primitives import ask, banner, err, hint, info, menu_choice, ok, print_
 _LAST: Dict[str, Any] = {}
 
 
+def _without_accepted(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """Leave out what the list of the settings accepts, and say what could not be read."""
+    if CONFIG.get("accept_file"):
+        try:
+            rep = apply_accepted(rep, load_accepted(CONFIG["accept_file"]))
+        except (OSError, ValueError) as e:
+            err("Accepted list not used: " + str(e))
+    for note in denied_notes():
+        warn(note)
+    return dict(rep, min_severity=CONFIG.get("min_severity", "info"))
+
+
 def _finish(report: Dict[str, Any], label: str) -> None:
-    rep = apply_min_severity(report, CONFIG.get("min_severity", "info"))
+    if all(why_unknown(f["path"]) for f in report["files"]):
+        err("Not graded: no time-sync configuration with settings.")
+        return
+    rep = apply_min_severity(_without_accepted(report), CONFIG.get("min_severity", "info"))
     render_report(rep)
     _LAST["report"] = rep
     offer_export(rep, label)
@@ -36,7 +56,7 @@ def _ask_path(prompt: str, default: str = "") -> Optional[str]:
     if not p:
         err("No path entered.")
         return None
-    if not Path(p).expanduser().exists():
+    if not path_exists(Path(p).expanduser()):
         err(f"Not found: {p}")
         return None
     return p
@@ -169,18 +189,22 @@ def module_plan() -> None:
     offer_save(plan, "ochronyx-plan.sh")
 
 
-def module_diff() -> None:
-    print_header("Compare with a baseline JSON report")
-    rep = _LAST.get("report")
-    if not rep:
-        warn("Run an audit first.")
+
+def module_compare() -> None:
+    print_header("Compare two reports")
+    info("Two JSON reports of OChronyX; a line that only moved is no difference.")
+    old = ask("Older report")
+    new = ask("Newer report") if old else ""
+    if not new:
+        err("No path entered.")
         return
-    p = _ask_path("Baseline JSON report")
-    if not p:
+    try:
+        diff = compare_reports(read_report(old), read_report(new))
+    except (OSError, ValueError) as e:
+        err(str(e))
         return
-    base = load_report(p)
-    if base:
-        render_diff(diff_reports(base, rep))
+    render_diff(diff)
+    offer_save(DIFF_FORMATS["html"](diff), "ochronyx-comparison.html")
 
 
 def module_settings() -> None:
@@ -250,7 +274,7 @@ _MENU_ITEMS: List[Tuple[str, str, str, str]] = [
     ("8", C.BLUE, "Explain rule", "details + remediation"),
     ("9", C.BLUE, "Hardened templates", "chrony / ntpsec / timesyncd / ..."),
     ("P", C.MAGENTA, "Remediation plan", "for last audit"),
-    ("B", C.MAGENTA, "Baseline diff", "compare to JSON report"),
+    ("B", C.MAGENTA, "Compare reports", "what is new, what was resolved"),
     ("D", C.MAGENTA, "Self-test demo", "weak vs hardened"),
     ("S", C.YELLOW, "Settings", ""),
     ("A", C.YELLOW, "About", ""),
@@ -264,7 +288,7 @@ _DISPATCH: Dict[str, Any] = {
     "3": lambda: module_file("timesyncd"),
     "4": lambda: module_file("openntpd"),
     "5": module_root, "6": module_scan, "7": module_rules, "8": module_explain,
-    "9": module_templates, "P": module_plan, "B": module_diff, "D": module_demo,
+    "9": module_templates, "P": module_plan, "B": module_compare, "D": module_demo,
     "S": module_settings, "A": module_about,
 }
 

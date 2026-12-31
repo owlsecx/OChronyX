@@ -1,14 +1,26 @@
 from __future__ import annotations
 
+from typing import Dict, List, Optional, Tuple
+from .recognise import why_unknown
+from .recognise import known_only
+from .presence import denied_notes
+from .compare import show_diff
+from .compare import read_report
+from .compare import compare_reports
+from .accepted import apply_accepted
+from .accepted import load_accepted
+from .ansi_colour_system import _strip_ansi
+import io
+import contextlib
+from .interrupt import single_interrupt
+from .presence import path_exists, path_is_dir
 import argparse
 import sys
 import traceback
 from pathlib import Path
-from typing import Dict, List, Optional
 
-from . import __version__, __website__
+from .identity import __version__, __website__
 from .ansi_colour_system import C, color, set_no_color
-from .baseline_diff import diff_reports, load_report, render_diff
 from .configuration import CONFIG
 from .discovery_orchestration import apply_min_severity, fail_triggered, run_audit
 from .exporters import EXPORTERS, report_to_txt
@@ -32,7 +44,10 @@ _EPILOG = """examples:
   OChronyX --template chrony > chrony.conf            hardened template
   OChronyX --demo                                     self-test
 
-exit codes: 0 ok, 1 error, 2 --fail-on threshold hit, 3 demo detection missed
+  OChronyX --root /mnt/image -o report.html --accept accepted.json
+  OChronyX --root /mnt/image --baseline old.json        what is new, what was resolved
+
+exit codes: 0 ok, 1 error or not recognised, 2 --fail-on threshold hit, 3 demo detection missed
 """
 
 
@@ -68,15 +83,18 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--root", metavar="DIR", help="auto-discover under an offline root")
     g.add_argument("--scan", action="store_true", help="scan this system (read-only, root '/')")
     o = ap.add_argument_group("output")
-    o.add_argument("--format", "-f", choices=["text", "txt", "md", "json", "csv", "sarif", "plan"],
-                   default="text", help="output format (default: coloured text)")
+    o.add_argument("--format", "-f", choices=["text", *EXPORTERS, "plan"],
+                   default=None, help="output format (default: coloured text)")
     o.add_argument("-o", "--output", metavar="FILE", help="write report to FILE")
     o.add_argument("--min-severity", choices=SEVERITIES, default=None, help="hide lower findings")
+    o.add_argument("--accept", metavar="FILE", help="JSON list of accepted findings (see the README)")
+    o.add_argument("--baseline", metavar="OLD.json",
+                        help="audit, then show what is new and what was resolved since a saved report")
+    o.add_argument("--compare", nargs=2, metavar=("OLD.json", "NEW.json"), help="compare two saved reports")
     o.add_argument("--fail-on", choices=SEVERITIES + ["none"], default=None,
                    help="exit 2 if a finding at/above this severity exists")
     o.add_argument("--brief", action="store_true", help="text output without details")
     o.add_argument("--score-only", action="store_true", help="print only score and grade")
-    o.add_argument("--baseline", metavar="JSON", help="compare with a previous JSON report")
     o.add_argument("--no-color", action="store_true", help="disable ANSI colours")
     i = ap.add_argument_group("information")
     i.add_argument("--list-rules", action="store_true", help="list all rules")
@@ -106,8 +124,22 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.no_color:
         set_no_color(True)
+    by_name = Path(args.output).suffix.lower().lstrip(".") if args.output else ""
+    fmt = args.format or (by_name if by_name in EXPORTERS else "text")
+    if args.compare:
+        try:
+            diff = compare_reports(*(read_report(p) for p in args.compare))
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, "txt" if fmt == "text" else fmt, args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
     if args.demo:
-        return run_demo(verbose=True)
+        if not args.output:
+            return run_demo(verbose=True)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_demo(verbose=True)
+        return _emit(_strip_ansi(buf.getvalue()), args.output) or rc
     if args.list_rules:
         render_rules()
         return 0
@@ -116,53 +148,79 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if args.template:
         return _emit(get_template(args.template) or "", args.output)
     root = "/" if args.scan else args.root
-    if root and not Path(root).expanduser().is_dir():
+    if root and not path_is_dir(Path(root).expanduser()):
         print(f"[!] Root directory not found: {root}", file=sys.stderr)
         return 1
     for lst in (args.chrony, args.ntp, args.timesyncd, args.openntp, args.unit):
         for p in lst or []:
-            if not Path(p).expanduser().exists():
+            if not path_exists(Path(p).expanduser()):
                 print(f"[!] File not found: {p}", file=sys.stderr)
                 return 1
     if not any([args.chrony, args.ntp, args.timesyncd, args.openntp, args.unit, root]):
         build_parser().print_help()
         return 1
+    accepted = []
+    if args.accept or CONFIG.get("accept_file"):
+        try:
+            accepted = load_accepted(args.accept or CONFIG["accept_file"])
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+    skipped: List[Tuple[str, str]] = []
+    args.chrony = known_only(args.chrony, skipped)
+    args.ntp = known_only(args.ntp, skipped)
+    args.timesyncd = known_only(args.timesyncd, skipped)
+    args.openntp = known_only(args.openntp, skipped)
+    for p, why in skipped:
+        print(f"[ERROR] not graded: {p} ({why})", file=sys.stderr)
+    if skipped and not (root or args.chrony or args.ntp or args.timesyncd or args.openntp or args.unit):
+        return 1
     report = run_audit(chrony=args.chrony, ntp=args.ntp, timesyncd=args.timesyncd,
                        openntp=args.openntp, root=root,
                        units=_units_from_args(args.unit or []))
+    if root and not skipped and all(why_unknown(f["path"]) for f in report["files"]):
+        print(f"[ERROR] nothing to audit under {root}: no time-sync configuration with settings", file=sys.stderr)
+        return 1
+    if accepted:
+        report = apply_accepted(report, accepted)
+    report["notes"] = denied_notes()
+    for note in report["notes"]:
+        print(f"[!] {note}", file=sys.stderr)
     min_sev = args.min_severity or CONFIG.get("min_severity", "info")
     rep = apply_min_severity(report, min_sev)
     fail_on = args.fail_on or CONFIG.get("fail_on", "none")
+    if args.baseline:
+        try:
+            diff = compare_reports(read_report(args.baseline), rep)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, "txt" if fmt == "text" else fmt, args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
     if args.score_only:
         print(f"{rep['score']}/100 {rep['grade']}")
-    elif args.format == "text":
+    elif fmt == "text":
         if args.output:
             rc = _emit(report_to_txt(rep), args.output)
             if rc:
                 return rc
         else:
             render_report(rep, verbose=not args.brief)
-    elif args.format == "plan":
+    elif fmt == "plan":
         rc = _emit(remediation_plan(rep), args.output)
         if rc:
             return rc
     else:
-        key = "txt" if args.format == "txt" else args.format
-        rc = _emit(EXPORTERS[key][0](rep), args.output)
+        rc = _emit(EXPORTERS[fmt][0](rep), args.output)
         if rc:
             return rc
-    if args.baseline:
-        base = load_report(args.baseline)
-        if base is None:
-            return 1
-        render_diff(diff_reports(base, rep))
     if fail_triggered(rep, fail_on):
         print(f"[!] fail-on '{fail_on}' threshold reached", file=sys.stderr)
         return 2
-    return 0
+    return 1 if skipped else 0
 
 
 def main() -> None:
+    single_interrupt()
     if len(sys.argv) > 1:
         try:
             sys.exit(cli_main())

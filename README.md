@@ -4,17 +4,17 @@
 chronyd · ntpd/ntpsec · systemd-timesyncd · openntpd — NTS, ACLs, amplification, drift</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-OScan-0a0a0a?style=flat-square&labelColor=b30000" alt="Category OScan"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Python 3.8+"/>
-  <img src="https://img.shields.io/badge/Deps-stdlib%20only-0a0a0a?style=flat-square&labelColor=b30000" alt="Deps stdlib only"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OScan-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Deps-stdlib%20only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OChronyX/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OChronyX/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -58,7 +58,10 @@ OChronyX.
 - systemd units / drop-in inspection; source and drift handling
 - Discovery orchestration, weighted grade, **remediation plan** + **baseline diff**
 - Hardened config templates; `--demo` self-test
-- Exports TXT / JSON / CSV / SARIF; interactive menu + CLI
+- Exports HTML / TXT / JSON / CSV / SARIF; interactive menu + CLI
+- **Accepted findings** — a JSON list with reason and end date keeps known exceptions out of the score
+- **Comparison** — what is new and what was resolved since an earlier report
+- **No false A** — a file without any time-sync setting is refused instead of graded
 
 ---
 
@@ -73,7 +76,7 @@ OChronyX.
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OChronyX` from the
-[v1.0 release](https://github.com/owlsecx/OChronyX/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OChronyX/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OChronyX
@@ -100,7 +103,25 @@ OChronyX --scan                           # audit this host
 OChronyX --root /mnt/image --format sarif -o ntp.sarif --fail-on high
 OChronyX --list-rules
 OChronyX --version            # print version and exit
+OChronyX --root ./image -o report.html            # the file name decides the format
+OChronyX --root ./image --accept accepted.json    # known exceptions, see below
+OChronyX --root ./image --baseline old.json       # new and resolved findings
+OChronyX --compare old.json new.json -o diff.html # two saved reports
 ```
+
+Exit codes: `0` done, `1` error or a file that is not a time-sync configuration, `2` the
+`--fail-on` level was reached (with a comparison: by a new finding), `3` the self-test failed.
+
+### Accepted findings
+
+```json
+[
+  {"rule": "CHR-006", "where": "*", "reason": "decided by the team", "expires": "2027-06-30"}
+]
+```
+
+`where` is compared with the file, `file:line`, the target and the evidence of a finding and may
+use `*` and `?`; `expires` is optional. Accepted findings leave the score but stay listed.
 
 `--help` lists every option.
 
@@ -121,7 +142,6 @@ ochronyx/__init__.py
 ochronyx/__main__.py
 ochronyx/ansi_colour_system.py
 ochronyx/audit_context_findings.py
-ochronyx/baseline_diff.py
 ochronyx/chrony_parser_analyzer.py
 ochronyx/cli_mode.py
 ochronyx/configuration.py
@@ -140,6 +160,14 @@ ochronyx/secret_masking_file_helpers.py
 ochronyx/self_test_demo.py
 ochronyx/systemd_timesyncd.py
 ochronyx/systemd_units_drop_ins.py
+ochronyx/accepted.py
+ochronyx/compare.py
+ochronyx/html_report.py
+ochronyx/htmlkit.py
+ochronyx/identity.py
+ochronyx/interrupt.py
+ochronyx/recognise.py
+ochronyx/view.py
 ochronyx/ui_primitives.py
 ```
 

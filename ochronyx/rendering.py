@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .accepted import accepted_text
 from typing import Any, Dict
 
 from .ansi_colour_system import C, color
@@ -64,3 +65,4 @@ def render_report(report: Dict[str, Any], verbose: bool = True) -> None:
     render_files(report)
     render_findings(report, verbose)
     render_summary(report)
+    print(accepted_text(report), end="")
